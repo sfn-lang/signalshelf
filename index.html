@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SignalShelf · 反馈工作台</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#172535;background:#f3f6f6}
+*{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit}button{cursor:pointer}
+header{background:#102d32;color:white;padding:28px 24px}header>div,main{max-width:1120px;margin:auto}
+h1{margin:4px 0;font-size:30px}h2{font-size:19px;margin:0 0 14px}p{line-height:1.55}
+.eyebrow{color:#8fe2c6;font-weight:700;letter-spacing:.12em;font-size:12px}
+main{padding:24px;display:grid;grid-template-columns:340px 1fr;gap:20px}
+.panel,.stat{background:white;border:1px solid #dce7e5;border-radius:14px;padding:20px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px}
+.stat{padding:14px}.stat strong{display:block;font-size:25px;color:#126b58}.muted{color:#59716d;font-size:13px}
+label{display:block;font-weight:650;font-size:13px;margin:14px 0 6px}input,select,textarea{width:100%;padding:10px;border:1px solid #b9cbc6;border-radius:8px}
+textarea{min-height:100px;resize:vertical}.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{border:1px solid #bdd2ca;background:white;color:#17493f;border-radius:8px;padding:9px 12px;font-weight:650}
+button:hover{background:#e8f5ef}.primary{background:#126b58;color:white;border-color:#126b58}.primary:hover{background:#0d5747}
+.actions,.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.toolbar input{flex:1;min-width:160px}
+.item{border-top:1px solid #e3ece9;padding:16px 0}.item p{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
+.badge{display:inline-block;background:#e3f4ec;color:#126b58;border-radius:99px;padding:4px 9px;font-size:12px;font-weight:700;margin-right:6px}
+#message{min-height:20px;color:#a13e35;font-size:13px}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><div><span class="eyebrow">SIGNALSHELF / LOCAL FIRST</span><h1>把反馈变成可讨论的决策</h1><p>记录原话、归类主题，并用影响 / 成本提示优先级。数据留在当前浏览器。</p></div></header>
+<main>
+<section class="panel"><h2>记录反馈</h2><p class="muted">一条记录是一条证据，不等同于一个用户。请避免录入敏感信息。</p>
+<form id="form">
+<label for="quote">反馈原话 *</label><textarea id="quote" maxlength="1000" required placeholder="用户遇到了什么问题？"></textarea>
+<label for="theme">主题 *</label><input id="theme" maxlength="60" required placeholder="例如：首次使用">
+<label for="source">来源</label><input id="source" maxlength="80" placeholder="例如：访谈、工单">
+<div class="row"><div><label for="impact">影响（1–5）</label><input id="impact" type="number" min="1" max="5" value="3" required></div>
+<div><label for="effort">成本（1–5）</label><input id="effort" type="number" min="1" max="5" value="3" required></div></div>
+<label for="status">状态</label><select id="status"><option>待研究</option><option>研究中</option><option>已规划</option><option>已完成</option></select>
+<div class="actions"><button class="primary" type="submit" id="save">添加反馈</button><button type="button" id="cancel" hidden>取消编辑</button></div>
+</form><p id="message" role="status"></p></section>
+<section class="panel"><h2>反馈工作台</h2><p id="stats" class="muted"></p>
+<div class="actions"><button id="export" type="button">导出备份</button><button id="importBtn" type="button">导入备份</button><input id="file" type="file" accept=".json,application/json" hidden></div>
+<label for="search">搜索主题、原话或来源</label><input id="search" type="search" placeholder="输入关键词">
+<div id="list"></div></section></main><script>
+const $=id=>document.getElementById(id);
+const fields=['quote','theme','source','impact','effort','status'], statuses=['待研究','研究中','已规划','已完成'];
+const valid=r=>r && ['quote','theme','source'].every(k=>typeof r[k]==='string') && r.quote.trim() && r.theme.trim() && r.quote.length<=1000 && r.theme.length<=60 && r.source.length<=80 && [r.impact,r.effort].every(n=>Number.isInteger(n)&&n>=1&&n<=5) && statuses.includes(r.status);
+const key='signalshelf.v1'; let rows=[], editing=-1, blocked=false;
+try{const data=JSON.parse(localStorage.getItem(key)??'[]'); if(!Array.isArray(data)||!data.every(valid)) throw Error(); rows=data;}catch(e){blocked=true; $('message').textContent='读取失败，保存已暂停。可尝试导入备份。';}
+function persist(next){if(blocked){$('message').textContent='保存已暂停，请先导入备份。';return false;} try{localStorage.setItem(key,JSON.stringify(next)); rows=next; render(); return true;}catch(e){$('message').textContent='保存失败，请检查浏览器存储空间或权限。';return false;}}
+function node(tag,content,cls=''){const n=document.createElement(tag); n.textContent=content; n.className=cls; return n;}
+function reset(){editing=-1; $('form').reset(); $('save').textContent='添加反馈'; $('cancel').hidden=true;}
+function render(){
+  const q=$('search').value.trim().toLowerCase();
+  const found=rows.map((r,i)=>({r,i})).filter(x=>[x.r.quote,x.r.theme,x.r.source].some(s=>s.toLowerCase().includes(q))).sort((a,b)=>b.r.impact/b.r.effort-a.r.impact/a.r.effort);
+  $('stats').textContent=`${rows.length} 条记录 · 显示 ${found.length} 条 · 按影响 / 成本排序`;
+  const list=$('list'); list.replaceChildren();
+  if(!found.length) list.append(node('p','暂无匹配反馈。添加一条或换个关键词。','muted'));
+  for(const {r,i} of found){
+    const card=node('article','','item');
+    card.append(node('h3',r.theme),node('span',r.status,'badge'),node('p',r.quote));
+    card.append(node('p',`来源：${r.source||'未填写'} · 影响 ${r.impact} / 成本 ${r.effort} · 比值 ${(r.impact/r.effort).toFixed(1)}`,'muted'));
+    const actions=node('div','','actions'), edit=node('button','编辑'), del=node('button','删除');
+    edit.type=del.type='button';
+    edit.onclick=()=>{editing=i; fields.forEach(k=>$(k).value=r[k]); $('save').textContent='保存修改'; $('cancel').hidden=false; $('quote').focus();};
+    del.onclick=()=>{if(confirm('删除这条反馈？未保存的编辑也会取消。') && persist(rows.filter((_,n)=>n!==i))){reset(); $('message').textContent='已删除。';}};
+    actions.append(edit,del); card.append(actions); list.append(card);
+  }
+}
+$('form').onsubmit=e=>{
+  e.preventDefault();
+  const r=Object.fromEntries(fields.map(k=>[k,$(k).value.trim()]));
+  r.impact=Number(r.impact); r.effort=Number(r.effort);
+  if(!valid(r)){$('message').textContent='请填写有效的原话、主题与评分。'; return;}
+  const next=rows.slice(); if(editing<0) next.unshift(r); else next[editing]=r;
+  if(persist(next)){reset(); $('message').textContent='已保存到当前浏览器。';}
+};
+$('cancel').onclick=()=>{reset(); $('message').textContent='已取消编辑。';};
+$('search').oninput=render;
+$('export').onclick=()=>{
+  if(blocked){$('message').textContent='读取异常，无法导出。';return;}
+  const url=URL.createObjectURL(new Blob([JSON.stringify(rows,null,2)],{type:'application/json'}));
+  const a=document.createElement('a'); a.href=url; a.download='signalshelf-backup.json'; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+$('importBtn').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  try{
+    if(f.size>10000000) throw Error();
+    const data=JSON.parse(await f.text());
+    if(!Array.isArray(data)||!data.every(valid)) throw Error();
+    if(confirm(`将用 ${data.length} 条替换本地数据，并取消未保存编辑。继续？`)){
+      const was=blocked; blocked=false;
+      const clean=data.map(r=>Object.fromEntries(fields.map(k=>[k,r[k]])));
+      if(persist(clean)){reset(); $('message').textContent='备份已导入。';}else blocked=was;
+    }
+  }catch(err){$('message').textContent='备份无效或过大，数据未修改。';}
+  e.target.value='';
+};
+render();
+</script></body></html>
