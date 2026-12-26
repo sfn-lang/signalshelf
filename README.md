@@ -1,4 +1,5 @@
 # SignalShelf
+[在线试用 / Live demo](https://sfn-lang.github.io/signalshelf/)
 
 Local-first feedback workspace for product decisions. One HTML file; no build, server or account.
 
